@@ -1,45 +1,55 @@
 
 import ipaddress
 
-def is_valid(ipaddr: str):
-    """Check if the IP address is valid."""
 
+def _parse_ip(ipaddr: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Network | ipaddress.IPv6Network | None:
     try:
         if "/" in ipaddr:
-            ipaddress.ip_network(ipaddr)
-        else:
-            ipaddress.ip_address(ipaddr)
-        return True
+            return ipaddress.ip_network(ipaddr)
+        return ipaddress.ip_address(ipaddr)
     except ValueError:
-        return False
+        return None
 
-def is_ipv4(ipaddr: str | ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Network | ipaddress.IPv6Network):
-    """Check if the IP address is IPv4."""
 
-    if isinstance(ipaddr, str) and is_valid(ipaddr):
-        if "/" in ipaddr:
-            ipaddr = ipaddress.ip_network(ipaddr)
-        else:
-            ipaddr = ipaddress.ip_address(ipaddr)
+def is_valid(ipaddr: str) -> bool:
+    """Check whether an address or network is valid.
 
-    try:
-        return isinstance(ipaddr, ipaddress.IPv4Address) or isinstance(ipaddr, ipaddress.IPv4Network)
-    except ValueError:
-        return False
+    Args:
+        ipaddr: Address or strict network string.
 
-def is_ipv6(ipaddr: str | ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Network | ipaddress.IPv6Network):
-    """Check if the IP address is IPv6."""
+    Returns:
+        True if the input is valid.
+    """
+    return _parse_ip(ipaddr) is not None
 
-    if isinstance(ipaddr, str) and is_valid(ipaddr):
-        if "/" in ipaddr:
-            ipaddr = ipaddress.ip_network(ipaddr)
-        else:
-            ipaddr = ipaddress.ip_address(ipaddr)
 
-    try:
-        return isinstance(ipaddr, ipaddress.IPv6Address) or isinstance(ipaddr, ipaddress.IPv6Network)
-    except ValueError:
-        return False
+def is_ipv4(ipaddr: str | ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Network | ipaddress.IPv6Network) -> bool:
+    """Check whether an address or network is IPv4.
+
+    Args:
+        ipaddr: Address or network to check.
+
+    Returns:
+        True for valid IPv4 inputs.
+    """
+    if isinstance(ipaddr, str):
+        ipaddr = _parse_ip(ipaddr)
+    return isinstance(ipaddr, (ipaddress.IPv4Address, ipaddress.IPv4Network))
+
+
+def is_ipv6(ipaddr: str | ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Network | ipaddress.IPv6Network) -> bool:
+    """Check whether an address or network is IPv6.
+
+    Args:
+        ipaddr: Address or network to check.
+
+    Returns:
+        True for valid IPv6 inputs.
+    """
+    if isinstance(ipaddr, str):
+        ipaddr = _parse_ip(ipaddr)
+    return isinstance(ipaddr, (ipaddress.IPv6Address, ipaddress.IPv6Network))
+
 
 def is_private(cidr: str | ipaddress.IPv4Address | ipaddress.IPv6Address):
     """

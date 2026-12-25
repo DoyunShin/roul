@@ -1,6 +1,5 @@
 import roul
-import roul.ip
-import roul.ip.radix
+import roul.ip.prefix
 import roul.asn
 
 
@@ -20,8 +19,8 @@ def update():
         raise ValueError("User-Agent has not been set. Please set it to a valid value before calling update()")
 
     new_asns: dict[int, str] = {}
-    new_table_ipv4 = roul.ip.radix.RadixTree(bit_length=32)
-    new_table_ipv6 = roul.ip.radix.RadixTree(bit_length=128)
+    new_table_ipv4 = roul.ip.prefix.PrefixTable(bit_length=32)
+    new_table_ipv6 = roul.ip.prefix.PrefixTable(bit_length=128)
 
     if roul.DEBUG:
         try:
@@ -65,25 +64,9 @@ def _process_table_data(iterator, table_v4, table_v6):
     for row in iterator:
         if not row: continue
         try:
-            # Optimize: Manual string parsing is much faster than json.loads for simple fixed formats
-            # Format expected: {"CIDR":"1.2.3.4/24","ASN":12345}
-            # We look for "CIDR":" and ","ASN":
-            try:
-                # Fast path
-                cidr_start = row.find('"CIDR":"') + 8
-                cidr_end = row.find('","ASN":', cidr_start)
-                if cidr_start == 7 and cidr_end != -1:
-                    cidr = row[cidr_start:cidr_end]
-                    # Parse ASN: from end of separator to closing brace
-                    asn_str = row[cidr_end + 8:-1]
-                    asn = int(asn_str)
-                else:
-                    raise ValueError("Pattern not matched")
-            except (ValueError, IndexError):
-                # Fallback
-                record = json.loads(row)
-                cidr = record['CIDR']
-                asn = record['ASN']
+            record = json.loads(row)
+            cidr = record["CIDR"]
+            asn = record["ASN"]
 
             if ":" in cidr:
                 table_v6.add(cidr, asn)
@@ -94,7 +77,7 @@ def _process_table_data(iterator, table_v4, table_v6):
             print(f"Warning: Skipping invalid line -> {row} ({e})")
             raise e
 
-def search_asn_as_ip(ipaddr) -> int:
+def search_asn_as_ip(ipaddr: str) -> int:
     """
     Find the ASN of the given IP address.
 
@@ -104,17 +87,15 @@ def search_asn_as_ip(ipaddr) -> int:
     Return:
         int: The ASN of the given IP address.
     """
-    if not roul.ip.is_valid(ipaddr):
-        raise ValueError("Invalid IP address")
-    
-    ipaddr_ipnw = ipaddress.ip_address(ipaddr)
+    if not isinstance(ipaddr, str):
+        raise TypeError("IP address must be a string")
+    try:
+        address = ipaddress.ip_address(ipaddr)
+    except ValueError as exc:
+        raise ValueError("Invalid IP address") from exc
 
-    if roul.ip.is_ipv4(ipaddr_ipnw):
-        return roul.asn.TABLE_IPV4.search_best(ipaddr)
-    elif roul.ip.is_ipv6(ipaddr_ipnw):
-        return roul.asn.TABLE_IPV6.search_best(ipaddr)
-    else:
-        raise ValueError("IP address is neither IPv4 nor IPv6")
+    table = roul.asn.TABLE_IPV4 if address.version == 4 else roul.asn.TABLE_IPV6
+    return table.search_best(address)
 
 def search_asn_name(asn: int) -> str:
     """
