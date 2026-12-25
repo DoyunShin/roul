@@ -10,12 +10,13 @@ class PrefixTable:
         self._prefixes: dict[int, dict[int, int]] = {}
         self._ordered: list[tuple[int, dict[int, int]]] = []
 
-    def add(self, cidr: str, asn: int) -> None:
+    def add(self, cidr: str, asn: int, *, strict: bool = False) -> None:
         """Store a route, replacing any previous ASN for the same prefix.
 
         Args:
             cidr: Network or host address.
             asn: Autonomous system number.
+            strict: Require a unique network prefix with no host bits set.
 
         Returns:
             None.
@@ -45,12 +46,17 @@ class PrefixTable:
         ip_int = int.from_bytes(packed, "big")
 
         shift = bit_length - prefixlen
+        key = ip_int >> shift
+        if strict and ("/" not in cidr or (key << shift) != ip_int):
+            raise ValueError("Expected a network prefix with no host bits set")
         bucket = self._prefixes.get(shift)
         if bucket is None:
             bucket = self._prefixes[shift] = {}
             # Fewer host bits means a more specific route.
             self._ordered = sorted(self._prefixes.items())
-        bucket[ip_int >> shift] = asn
+        elif strict and key in bucket:
+            raise ValueError(f"Duplicate network: {cidr}")
+        bucket[key] = asn
 
     def search_best(self, ip_addr: str | ipaddress.IPv4Address | ipaddress.IPv6Address) -> int:
         """Find the most specific route for an address.
