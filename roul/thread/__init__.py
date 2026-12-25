@@ -1,4 +1,5 @@
 import time
+import roul
 import threading
 from datetime import datetime
 from typing import Callable
@@ -6,28 +7,39 @@ from typing import Callable
 _active_schedulers = {}
 _lock = threading.Lock()
 
-def _periodic_worker(interval, func, stop_event, args, kwargs):
-    start_time = time.time()
-    
-    while not stop_event.is_set():
-        try:
-            func(*args, **kwargs)
-        except Exception as e:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] An error occurred in the worker: {e}")
+def _periodic_worker(task_id: str, interval: float, func: Callable, stop_event: threading.Event, args: tuple, kwargs: dict) -> None:
+    start_time = time.monotonic()
 
-        if stop_event.is_set():
-            break
+    try:
+        while not stop_event.is_set():
+            try:
+                func(*args, **kwargs)
+            except Exception as e:
+                print(f"[{datetime.now().strftime('%H:%M:%S')}] An error occurred in the worker: {e}")
+                if roul.DEBUG:
+                    raise
 
-        elapsed = time.time() - start_time
-        sleep_time = interval - (elapsed % interval)
-        
-        stop_event.wait(sleep_time)
+            if stop_event.is_set():
+                break
+
+            elapsed = time.monotonic() - start_time
+            sleep_time = interval - (elapsed % interval)
+
+            stop_event.wait(sleep_time)
+    finally:
+        with _lock:
+            if _active_schedulers.get(task_id, {}).get("event") is stop_event:
+                _active_schedulers.pop(task_id)
 
 def start(task_id: str, interval: float, func: Callable, *args, **kwargs):
     if not isinstance(task_id, str) or not task_id:
         print("Error: task_id must be a non-empty string.")
         return False
-        
+
+    if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not 0 < interval <= threading.TIMEOUT_MAX:
+        print(f"Error: interval must be a finite positive number no greater than {threading.TIMEOUT_MAX}.")
+        return False
+
     with _lock:
         if task_id in _active_schedulers:
             print(f"Error: Task '{task_id}' is already running.")
@@ -36,11 +48,15 @@ def start(task_id: str, interval: float, func: Callable, *args, **kwargs):
         stop_event = threading.Event()
         thread = threading.Thread(
             target=_periodic_worker,
-            args=(interval, func, stop_event, args, kwargs),
+            args=(task_id, interval, func, stop_event, args, kwargs),
             daemon=True
         )
         _active_schedulers[task_id] = {'thread': thread, 'event': stop_event}
-        thread.start()
+        try:
+            thread.start()
+        except Exception:
+            _active_schedulers.pop(task_id)
+            raise
         print(f"[{datetime.now().strftime('%H:%M:%S')}] Task '{task_id}' started (interval: {interval}s)")
         return True
 
@@ -53,7 +69,8 @@ def stop(task_id: str):
         scheduler_info = _active_schedulers.pop(task_id)
 
     scheduler_info['event'].set()
-    scheduler_info['thread'].join()
+    if scheduler_info['thread'] is not threading.current_thread():
+        scheduler_info['thread'].join()
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Task '{task_id}' has been stopped.")
     return True
 
