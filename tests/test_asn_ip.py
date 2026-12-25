@@ -9,6 +9,48 @@ from roul.ip.prefix import PrefixTable
 
 
 class RouteTests(unittest.TestCase):
+    def test_prefix_table_validates_width(self) -> None:
+        for width in (-1, 0, 31, 32.0, 33, 64, 127, 129):
+            with self.subTest(width=width):
+                with self.assertRaisesRegex(ValueError, "32 or 128"):
+                    PrefixTable(width)
+
+    def test_invalid_prefix_does_not_modify_table(self) -> None:
+        table = PrefixTable(32)
+        table.add("192.0.2.0/24", 42)
+        prefixes = {shift: bucket.copy() for shift, bucket in table._prefixes.items()}
+        ordered = list(table._ordered)
+
+        for cidr in (
+            "192.0.2.1/-1",
+            "192.0.2.1/33",
+            "192.0.2.1/2_4",
+            "127.1/32",
+            "2001:db8::/32",
+            "invalid/24",
+        ):
+            with self.subTest(cidr=cidr):
+                with self.assertRaises(ValueError):
+                    table.add(cidr, 1)
+                self.assertEqual(table._prefixes, prefixes)
+                self.assertEqual(table._ordered, ordered)
+
+    def test_prefix_table_rejects_address_family_mismatch(self) -> None:
+        v4 = PrefixTable(32)
+        v6 = PrefixTable(128)
+        v4.add("192.0.2.0/24", 4)
+        v6.add("2001:db8::/32", 6)
+
+        for table, address in (
+            (v4, "2001:db8::1"),
+            (v4, ipaddress.IPv6Address("2001:db8::1")),
+            (v6, "192.0.2.1"),
+            (v6, ipaddress.IPv4Address("192.0.2.1")),
+        ):
+            with self.subTest(table=table.bit_length, address=address):
+                with self.assertRaisesRegex(ValueError, "address must be IPv"):
+                    table.search_best(address)
+
     def test_legacy_radix_import(self) -> None:
         self.assertIs(roul.ip.radix.RadixTree, PrefixTable)
         from roul.ip.radix import RadixTree
