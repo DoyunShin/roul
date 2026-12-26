@@ -8,7 +8,7 @@ with open("requirements.txt", "r") as fh:
 
 setuptools.setup(
     name="roul",
-    version="0.2.0",
+    version="0.3.0",
     author="DoyunShin",
     author_email="op@doyun.me",
     url="http://github.com/DoyunShin/roul",
